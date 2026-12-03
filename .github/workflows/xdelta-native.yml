@@ -19,7 +19,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y emscripten xdelta3 cmake ninja-build
+          sudo apt-get install -y --no-install-recommends emscripten cmake ninja-build liblzma-dev
       - name: Build pinned upstream XDelta3 and XZ
         shell: bash
         run: |
@@ -34,8 +34,10 @@ jobs:
           CFLAGS=(-O2 -DSIZEOF_SIZE_T=4 -DSIZEOF_UNSIGNED_INT=4 -DSIZEOF_UNSIGNED_LONG=4 -DSIZEOF_UNSIGNED_LONG_LONG=8 -DXD3_USE_LARGEFILE64=1 -DXD3_USE_LARGESIZET=0 -DXD3_MAIN=0 -DREGRESSION_TEST=0 -DSECONDARY_DJW=1 -DSECONDARY_FGK=1 -DSECONDARY_LZMA=1 -I.build/xdelta/xdelta3 -I.build/xz/src/liblzma/api)
           emcc "${CFLAGS[@]}" -c .build/xdelta/xdelta3/xdelta3.c -o .build/xd3.o
           emcc "${CFLAGS[@]}" -c native/hp-xdelta.c -o .build/hp.o
-          emcc -O2 .build/hp.o .build/xd3.o "$LZMA" --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createHPXdelta -sENVIRONMENT=web,worker,node -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=805306368 -sABORTING_MALLOC=0 -sFILESYSTEM=0 -sEXPORTED_FUNCTIONS='["_malloc","_free","_hp_decode"]' -o vendor/hp-xdelta3.cjs
-          cp vendor/hp-xdelta3.cjs vendor/hp-xdelta3.js
+          emcc -O2 .build/hp.o .build/xd3.o "$LZMA" --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createHPXdelta -sENVIRONMENT=web,worker,node -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=805306368 -sABORTING_MALLOC=0 -sFILESYSTEM=0 -sEXPORTED_FUNCTIONS='["_malloc","_free","_hp_decode"]' -o vendor/hp-xdelta3.js
+          cp vendor/hp-xdelta3.js vendor/hp-xdelta3.cjs
+          cmake -S .build/xdelta/xdelta3 -B .build/host-xdelta -G Ninja -DCMAKE_BUILD_TYPE=Release -DXD3_BUILD_TESTS=OFF -DXD3_BUILD_LIB=OFF -DXD3_ARMOR=OFF -DXD3_LZMA_MODE=on -DXD3_SECONDARY_FGK=ON
+          cmake --build .build/host-xdelta --target xdelta3 -j 2
           cp .build/xdelta/LICENSE vendor/LICENSE-xdelta.txt
           cp .build/xz/COPYING vendor/LICENSE-xz.txt
           printf 'XDelta3 v3.2.2 %s\nXZ v5.8.3 %s\n' "$(git -C .build/xdelta rev-parse HEAD)" "$(git -C .build/xz rev-parse HEAD)" > vendor/UPSTREAM.txt
@@ -43,11 +45,23 @@ jobs:
       - name: Test existing and native formats
         run: |
           node test.mjs
-          node test-native.mjs
+          HP_XDELTA_CLI="$PWD/.build/host-xdelta/xdelta3" node test-native.mjs
       - name: Publish only tested module
         if: github.ref == 'refs/heads/main'
         run: |
           git config user.name "H!P FanProjects Bot"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add vendor/hp-xdelta3.js vendor/hp-xdelta3.sha256 vendor/LICENSE-xdelta.txt vendor/LICENSE-xz.txt vendor/UPSTREAM.txt
-          if ! git diff --cached --quiet; then git commit -m "Publish tested native XDelta3 WebAssembly"; git push; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish tested native XDelta3 WebAssembly"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+          export HP_NATIVE_COMMIT="$(git rev-parse HEAD)"
+          python -c 'import json,os,hashlib,pathlib; p=pathlib.Path("vendor/hp-xdelta3.js"); pathlib.Path("vendor/native-release.json").write_text(json.dumps({"schema":1,"commit":os.environ["HP_NATIVE_COMMIT"],"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"verified_codecs":["none","lzma","djw","fgk"]},indent=2)+"\n")'
+          git add vendor/native-release.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Activate tested XDelta3 compatibility module"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
