@@ -38,7 +38,7 @@ jobs:
           cp vendor/hp-xdelta3.js vendor/hp-xdelta3.cjs
           cmake -S .build/xdelta/xdelta3 -B .build/host-xdelta -G Ninja -DCMAKE_BUILD_TYPE=Release -DXD3_BUILD_TESTS=OFF -DXD3_BUILD_LIB=OFF -DXD3_ARMOR=OFF -DXD3_LZMA_MODE=on -DXD3_SECONDARY_FGK=ON
           cmake --build .build/host-xdelta --target xdelta3 -j 2
-          cp .build/xdelta/LICENSE vendor/LICENSE-xdelta.txt
+          cp .build/xdelta/xdelta3/LICENSE vendor/LICENSE-xdelta.txt
           cp .build/xz/COPYING vendor/LICENSE-xz.txt
           printf 'XDelta3 v3.2.2 %s\nXZ v5.8.3 %s\n' "$(git -C .build/xdelta rev-parse HEAD)" "$(git -C .build/xz rev-parse HEAD)" > vendor/UPSTREAM.txt
           sha256sum vendor/hp-xdelta3.js > vendor/hp-xdelta3.sha256
