@@ -1,0 +1,53 @@
+name: Build and verify native XDelta3 WebAssembly
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'native/hp-xdelta.c'
+      - 'test-native.mjs'
+      - '.github/workflows/xdelta-native.yml'
+permissions:
+  contents: write
+concurrency:
+  group: hp-native-xdelta
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y emscripten xdelta3 cmake ninja-build
+      - name: Build pinned upstream XDelta3 and XZ
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p .build vendor
+          git clone --depth=1 --branch v3.2.2 https://github.com/jmacd/xdelta.git .build/xdelta
+          git clone --depth=1 --branch v5.8.3 https://github.com/tukaani-project/xz.git .build/xz
+          emcmake cmake -S .build/xz -B .build/xz-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DXZ_NLS=OFF -DXZ_DOC=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DXZ_TOOL_SCRIPTS=OFF -DBUILD_TESTING=OFF
+          cmake --build .build/xz-build --target liblzma -j 2
+          LZMA="$(find .build/xz-build -name liblzma.a -print -quit)"
+          test -n "$LZMA"
+          CFLAGS=(-O2 -DSIZEOF_SIZE_T=4 -DSIZEOF_UNSIGNED_INT=4 -DSIZEOF_UNSIGNED_LONG=4 -DSIZEOF_UNSIGNED_LONG_LONG=8 -DXD3_USE_LARGEFILE64=1 -DXD3_USE_LARGESIZET=0 -DXD3_MAIN=0 -DREGRESSION_TEST=0 -DSECONDARY_DJW=1 -DSECONDARY_FGK=1 -DSECONDARY_LZMA=1 -I.build/xdelta/xdelta3 -I.build/xz/src/liblzma/api)
+          emcc "${CFLAGS[@]}" -c .build/xdelta/xdelta3/xdelta3.c -o .build/xd3.o
+          emcc "${CFLAGS[@]}" -c native/hp-xdelta.c -o .build/hp.o
+          emcc -O2 .build/hp.o .build/xd3.o "$LZMA" --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createHPXdelta -sENVIRONMENT=web,worker,node -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=805306368 -sABORTING_MALLOC=0 -sFILESYSTEM=0 -sEXPORTED_FUNCTIONS='["_malloc","_free","_hp_decode"]' -o vendor/hp-xdelta3.cjs
+          cp vendor/hp-xdelta3.cjs vendor/hp-xdelta3.js
+          cp .build/xdelta/LICENSE vendor/LICENSE-xdelta.txt
+          cp .build/xz/COPYING vendor/LICENSE-xz.txt
+          printf 'XDelta3 v3.2.2 %s\nXZ v5.8.3 %s\n' "$(git -C .build/xdelta rev-parse HEAD)" "$(git -C .build/xz rev-parse HEAD)" > vendor/UPSTREAM.txt
+          sha256sum vendor/hp-xdelta3.js > vendor/hp-xdelta3.sha256
+      - name: Test existing and native formats
+        run: |
+          node test.mjs
+          node test-native.mjs
+      - name: Publish only tested module
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "H!P FanProjects Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add vendor/hp-xdelta3.js vendor/hp-xdelta3.sha256 vendor/LICENSE-xdelta.txt vendor/LICENSE-xz.txt vendor/UPSTREAM.txt
+          if ! git diff --cached --quiet; then git commit -m "Publish tested native XDelta3 WebAssembly"; git push; fi
