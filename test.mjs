@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {apply,crc32} from './engine.mjs';
+const a=(...x)=>Uint8Array.from(x),src=a(1,2,3),out=a(1,9,3);
+const patch=a(80,65,84,67,72,0,0,1,0,1,9,69,79,70);
+assert.deepEqual(apply(src,patch),out);
+assert.throws(()=>apply(src,patch.slice(0,-1)));
+const le=n=>[n&255,(n>>>8)&255,(n>>>16)&255,n>>>24];
+const finish=body=>{let p=a(...body,...le(crc32(src)),...le(crc32(out)));return a(...p,...le(crc32(p)))};
+const bps=finish([66,80,83,49,131,131,128,128,129,9,128]);
+assert.deepEqual(apply(src,bps),out);assert.throws(()=>apply(a(0,2,3),bps));
+const ups=finish([85,80,83,49,131,131,129,11,0]);
+assert.deepEqual(apply(src,ups),out);
+assert.throws(()=>apply(src,a(1,2)));
+console.log('IPS, BPS, UPS e rejeição de arquivos incompatíveis: OK');
