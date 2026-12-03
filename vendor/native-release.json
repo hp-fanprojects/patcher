@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "commit": "35ac39abaa66c08135672b7d7aae7d0fadeebf63",
+  "sha256": "7f1593694e7495932918aa2e268a9ccc8dd576bad493e7ce1b544778e42a427b",
+  "verified_codecs": [
+    "none",
+    "lzma",
+    "djw",
+    "fgk"
+  ]
+}
