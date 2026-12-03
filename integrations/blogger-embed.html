@@ -1,0 +1,58 @@
+<!-- HP-PATCHER:BEGIN v0.2 -->
+<section id="hp-patcher-v02" aria-label="H!P Patcher">
+<style>
+#hp-patcher-v02{box-sizing:border-box;margin:24px 0;padding:20px;border-radius:18px;background:linear-gradient(145deg,#222,#121212);color:#fff;border:1px solid #e09711;font:inherit;box-shadow:0 6px 20px #0003}
+#hp-patcher-v02 *{box-sizing:border-box}#hp-patcher-v02 h2{color:#ffcf24!important;margin:0 0 8px;font-size:26px}#hp-patcher-v02 p{color:#eee!important;line-height:1.55;margin:9px 0}#hp-patcher-v02 fieldset{min-width:0;margin:16px 0;padding:14px;border:1px solid #6c5920;border-radius:12px;background:#292929}#hp-patcher-v02 legend{color:#ffcf24;font-weight:700;padding:0 6px}#hp-patcher-v02 label{display:block;color:#fff;font-weight:600;margin:8px 0}#hp-patcher-v02 input{display:block;width:100%;max-width:100%;padding:10px;border:0;border-radius:8px;background:#fff;color:#161616;font:inherit}#hp-patcher-v02 small{display:block;color:#ddd;margin-top:8px}#hp-patcher-v02 button{width:100%;border:0;border-radius:12px;padding:15px;background:linear-gradient(135deg,#ffdf52,#e09711);color:#171717;font:inherit;font-weight:800;cursor:pointer}#hp-patcher-v02 button:disabled{opacity:.55;cursor:default}#hp-patcher-v02 [role=status]{overflow-wrap:anywhere;white-space:pre-wrap} 
+</style>
+<h2>H!P PATCHER</h2><p>Transforme sua cópia do jogo-base em uma ROM Hack diretamente no navegador.</p>
+<fieldset><legend>01 • Jogo-base</legend><label for="hp-rom-v02">Selecione sua cópia legalmente obtida</label><input id="hp-rom-v02" type="file" accept=".gb,.gbc,.gba,.nds"/><label for="hp-sha-v02">SHA-256 do jogo-base indicado pelo desenvolvedor</label><input id="hp-sha-v02" type="text" maxlength="64" autocomplete="off" spellcheck="false"/><small>O hash deve corresponder à edição indicada na documentação do projeto. Não use um hash calculado do próprio arquivo como referência.</small></fieldset>
+<fieldset><legend>02 • Patch</legend><label for="hp-patch-v02">Selecione um patch autorizado</label><input id="hp-patch-v02" type="file" accept=".ips,.bps,.ups"/><small>IPS, BPS e UPS. xdelta ainda não disponível nesta versão.</small></fieldset>
+<button type="button" id="hp-apply-v02" disabled="disabled">APLICAR PATCH E BAIXAR</button><p id="hp-status-v02" role="status" aria-live="polite">Carregando ferramenta…</p>
+<small>Processamento local: nenhum arquivo do jogo-base é enviado a um servidor. Faça backup dos seus saves.</small>
+<noscript>Ative JavaScript para usar esta ferramenta.</noscript>
+</section>
+<script>
+(function(){
+"use strict";
+// H!P Patcher: local IPS/BPS/UPS, bounded allocations.
+const MAX=128*1024*1024;
+const err=m=>{throw new Error(m)};
+const crcTable=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?(i>>>1)^0xedb88320:i>>>1;return i>>>0});
+function crc32(a){let c=0xffffffff;for(const b of a)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0}
+function u32(a,p){if(p<0||p+4>a.length)err("Checksum ausente");return new DataView(a.buffer,a.byteOffset,a.byteLength).getUint32(p,true)}
+function alloc(n){if(!Number.isSafeInteger(n)||n<0||n>MAX)err("Tamanho inválido ou acima de 128 MiB");return new Uint8Array(n)}
+function reader(a,end){let p=4;return {get pos(){return p},byte(){if(p>=end)err("Patch truncado");return a[p++]},num(){let v=0,s=1;for(let i=0;i<8;i++){const b=this.byte();v+=(b&127)*s;if(v>Number.MAX_SAFE_INTEGER)err("Número inválido");if(b&128)return v;s*=128;v+=s}err("Número inválido")},skip(n){if(n<0||p+n>end)err("Metadados inválidos");p+=n}}}
+function check(a,b){if(crc32(a)!==b)err("Checksum incompatível")}
+function ips(src,p){let i=5,records=[],size=src.length;const byte=()=>{if(i>=p.length)err("IPS truncado");return p[i++]};const n=k=>{let v=0;while(k--)v=v*256+byte();return v};while(true){const off=n(3);if(off===0x454f46)break;let len=n(2),data=null,value=0;if(!len){len=n(2);if(!len)err("RLE inválido");value=byte()}else{if(i+len>p.length)err("IPS truncado");data=p.subarray(i,i+len);i+=len}size=Math.max(size,off+len);if(size>MAX)err("Saída muito grande");records.push({off,len,data,value})}if(p.length-i===3)size=n(3);if(i!==p.length)err("Dados extras no IPS");const out=alloc(size);out.set(src.subarray(0,size));for(const r of records){if(r.off>=size)continue;const len=Math.min(r.len,size-r.off);if(r.data)out.set(r.data.subarray(0,len),r.off);else out.fill(r.value,r.off,r.off+len)}return out}
+function bps(src,p){const end=p.length-12;if(end<4)err("BPS truncado");check(p.subarray(0,p.length-4),u32(p,p.length-4));check(src,u32(p,end));const r=reader(p,end),s=r.num(),t=r.num();if(s!==src.length)err("Tamanho da ROM incompatível");const out=alloc(t);r.skip(r.num());let o=0,sp=0,tp=0;const signed=n=>n%2?-Math.floor(n/2):Math.floor(n/2);while(o<t){const cmd=r.num(),mode=cmd%4,len=Math.floor(cmd/4)+1;if(len>t-o)err("Comando excede saída");if(mode===0){if(o+len>src.length)err("Leitura inválida");out.set(src.subarray(o,o+len),o);o+=len}else if(mode===1){for(let j=0;j<len;j++)out[o++]=r.byte()}else if(mode===2){sp+=signed(r.num());if(sp<0||sp+len>src.length)err("Cópia inválida");out.set(src.subarray(sp,sp+len),o);sp+=len;o+=len}else{tp+=signed(r.num());for(let j=0;j<len;j++){if(tp<0||tp>=o)err("Cópia de saída inválida");out[o++]=out[tp++]}}}if(r.pos!==end)err("BPS com dados extras");check(out,u32(p,end+4));return out}
+function ups(src,p){const end=p.length-12;if(end<4)err("UPS truncado");check(p.subarray(0,p.length-4),u32(p,p.length-4));check(src,u32(p,end));const r=reader(p,end),s=r.num(),t=r.num();if(s!==src.length)err("Tamanho da ROM incompatível");const out=alloc(t);out.set(src.subarray(0,t));let off=0;while(r.pos<end){off+=r.num();if(off>=Math.max(s,t))err("Offset UPS inválido");let b;while((b=r.byte())!==0){if(off>=Math.max(s,t))err("UPS excede saída");if(off<t)out[off]=(src[off]||0)^b;off++}off++}check(out,u32(p,end+4));return out}
+function apply(src,p){if(src.length>MAX||p.length>MAX)err("Arquivo muito grande");const h=String.fromCharCode(...p.subarray(0,5));if(h==="PATCH")return ips(src,p);if(h.startsWith("BPS1"))return bps(src,p);if(h.startsWith("UPS1"))return ups(src,p);err("Formato não suportado. Use IPS, BPS ou UPS.")}
+
+const root=document.getElementById("hp-patcher-v02");
+if(!root)return;
+const get=id=>root.querySelector("#hp-"+id+"-v02");
+const status=get("status"),button=get("apply");
+if(!window.crypto||!crypto.subtle){status.textContent="Abra a página em HTTPS para validar o jogo-base.";return;}
+button.disabled=false;status.textContent="Pronto. Selecione os arquivos.";
+button.addEventListener("click",async function(){
+button.disabled=true;
+try{
+const rom=get("rom").files[0],patch=get("patch").files[0],hash=get("sha").value.trim().toLowerCase();
+if(!rom||!patch)throw Error("Selecione os dois arquivos.");
+if(!/^[a-f0-9]{64}$/.test(hash))throw Error("Informe o SHA-256 confirmado do jogo-base.");
+const ext=rom.name.match(/\.(gb|gbc|gba|nds)$/i);
+if(!ext)throw Error("Extensão do jogo-base inválida.");
+if(rom.size>MAX||patch.size>MAX)throw Error("Limite de 128 MiB por arquivo.");
+status.textContent="Validando arquivos…";
+const src=new Uint8Array(await rom.arrayBuffer());
+const actual=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",src)),b=>b.toString(16).padStart(2,"0")).join("");
+if(actual!==hash)throw Error("Jogo-base incompatível: SHA-256 diferente.");
+const output=apply(src,new Uint8Array(await patch.arrayBuffer()));
+const url=URL.createObjectURL(new Blob([output],{type:"application/octet-stream"}));
+const a=document.createElement("a");a.href=url;a.download="hp-patched"+ext[0].toLowerCase();root.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+status.textContent="Patch aplicado. Arquivo preparado para download.";
+}catch(e){status.textContent=e.message;}finally{button.disabled=false;}
+});
+})();
+</script>
+<!-- HP-PATCHER:END -->
