@@ -22,7 +22,7 @@ const decode=(patch)=>{
 try {
  for(const codec of ['none','lzma','djw','fgk']){
    const pf=path.join(dir,codec+'.vcdiff');
-   execFileSync('xdelta3',['-e','-S',codec,'-s',sf,tf,pf],{stdio:'pipe'});
+   execFileSync(process.env.HP_XDELTA_CLI || 'xdelta3',['-e','-S',codec,'-s',sf,tf,pf],{stdio:'pipe'});
    decode(fs.readFileSync(pf));console.log('Native XDelta '+codec+': OK');
  }
 } finally {fs.rmSync(dir,{recursive:true,force:true})}
